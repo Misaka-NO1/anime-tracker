@@ -1,8 +1,8 @@
-// ===== 本季新番页：季度切换 + 卡片网格 + 「追这部」 =====
+// ===== 本季新番页：季度切换 + 星期/排序/未追筛选 + 卡片网格 + 「追这部」 =====
 
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, RefreshCw, Search, Star, TriangleAlert, X } from 'lucide-react'
+import { EyeOff, Plus, RefreshCw, Search, Star, TriangleAlert, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -25,8 +25,8 @@ import {
 import { CoverImage } from '@/components/CoverImage'
 import { DetailDialog } from '@/components/DetailDialog'
 import { toast } from 'sonner'
-import { fetchSeasonAnime, type SeasonFetchResult } from '@/lib/bangumi'
-import { currentSeason, seasonList, weekdayLabel, weekdayOf } from '@/lib/season'
+import { cancelPrefetchSubject, fetchSeasonAnime, schedulePrefetchSubject, type SeasonFetchResult } from '@/lib/bangumi'
+import { WEEKDAY_LABELS, currentSeason, seasonList, weekdayLabel, weekdayOf } from '@/lib/season'
 import { useStore } from '@/store/useStore'
 import { STATUS_LABEL, type BgmSubject } from '@/types'
 
@@ -37,8 +37,10 @@ const SOURCE_LABEL: Record<SeasonFetchResult['source'], string> = {
   fallback: '（兜底数据源 bangumi-data，信息较少）',
 }
 
+type SortBy = 'rank' | 'score' | 'date'
+
 export default function SeasonPage() {
-  const { data, track, config } = useStore()
+  const { data, track } = useStore()
   const navigate = useNavigate()
   const seasons = useMemo(() => seasonList(6, 1), [])
   const [seasonId, setSeasonId] = useState(currentSeason().id)
@@ -48,18 +50,46 @@ export default function SeasonPage() {
   const [detailId, setDetailId] = useState<number | null>(null)
   const [reloadFlag, setReloadFlag] = useState(0)
   const [query, setQuery] = useState('')
+  const [weekdayFilter, setWeekdayFilter] = useState<string>('all')
+  const [sortBy, setSortBy] = useState<SortBy>('rank')
+  const [hideTracked, setHideTracked] = useState(false)
 
   const season = seasons.find((s) => s.id === seasonId) ?? seasons[0]
 
-  // 当季列表实时筛选（纯前端，匹配中文名/日文名，不额外请求 API）
+  const trackedMap = useMemo(
+    () => new Map(data.tracking.map((t) => [t.subjectId, t])),
+    [data.tracking],
+  )
+
+  // 当季列表实时筛选与排序（纯前端，不额外请求 API）
   const filteredItems = useMemo(() => {
     const items = result?.items ?? []
     const q = query.trim().toLowerCase()
-    if (!q) return items
-    return items.filter(
-      (s) => s.name.toLowerCase().includes(q) || (s.name_cn ?? '').toLowerCase().includes(q),
-    )
-  }, [result, query])
+    const targetDay = weekdayFilter === 'all' ? null : Number(weekdayFilter)
+
+    const matched = items.filter((s) => {
+      if (q && !s.name.toLowerCase().includes(q) && !(s.name_cn ?? '').toLowerCase().includes(q)) {
+        return false
+      }
+      if (targetDay !== null && weekdayOf(s.date) !== targetDay) {
+        return false
+      }
+      if (hideTracked && trackedMap.has(s.id)) {
+        return false
+      }
+      return true
+    })
+
+    if (sortBy === 'score') {
+      return [...matched].sort((a, b) => (b.rating?.score ?? 0) - (a.rating?.score ?? 0))
+    }
+    if (sortBy === 'date') {
+      return [...matched].sort((a, b) => (a.date || '9999-99-99').localeCompare(b.date || '9999-99-99'))
+    }
+    return matched
+  }, [result, query, weekdayFilter, hideTracked, trackedMap, sortBy])
+
+  const hasActiveFilter = Boolean(query.trim()) || weekdayFilter !== 'all' || hideTracked
 
   useEffect(() => {
     let cancelled = false
@@ -82,9 +112,8 @@ export default function SeasonPage() {
     }
   }, [season, reloadFlag])
 
-  if (!config) return null
-
   const handleTrack = (s: BgmSubject) => {
+    const name = s.name_cn || s.name
     track({
       subjectId: s.id,
       season: season.id,
@@ -94,23 +123,29 @@ export default function SeasonPage() {
       comment: '',
       addedAt: new Date().toISOString(),
       cachedMeta: {
-        nameCn: s.name_cn || s.name,
+        nameCn: name,
         name: s.name,
         cover: s.images?.common ?? s.images?.medium ?? '',
         airWeekday: weekdayOf(s.date),
         totalEpisodes: s.total_episodes || s.eps || 0,
+        ...(s.date ? { airDate: s.date } : {}),
       },
     })
+    toast.success(`已将《${name}》加入「想看」`)
   }
-
-  const trackedMap = new Map(data.tracking.map((t) => [t.subjectId, t]))
 
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold tracking-tight">本季新番</h1>
-      <div className="flex flex-wrap items-center gap-3">
-        <Select value={seasonId} onValueChange={setSeasonId}>
-          <SelectTrigger className="w-40">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <Select
+          value={seasonId}
+          onValueChange={(nextId) => {
+            setSeasonId(nextId)
+            setReloadFlag(0)
+          }}
+        >
+          <SelectTrigger className="w-36">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -122,7 +157,7 @@ export default function SeasonPage() {
           </SelectContent>
         </Select>
 
-        <div className="relative min-w-40 flex-1 sm:max-w-64 sm:flex-none">
+        <div className="relative min-w-40 flex-1 sm:max-w-56 sm:flex-none">
           <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={query}
@@ -141,9 +176,43 @@ export default function SeasonPage() {
           )}
         </div>
 
+        <Select value={weekdayFilter} onValueChange={setWeekdayFilter}>
+          <SelectTrigger className="w-28">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">全部星期</SelectItem>
+            {WEEKDAY_LABELS.map((label, i) => (
+              <SelectItem key={label} value={String(i + 1)}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select value={sortBy} onValueChange={(v) => setSortBy(v as SortBy)}>
+          <SelectTrigger className="w-28">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="rank">默认排名</SelectItem>
+            <SelectItem value="score">评分最高</SelectItem>
+            <SelectItem value="date">首播日期</SelectItem>
+          </SelectContent>
+        </Select>
+
+        <Button
+          variant={hideTracked ? 'default' : 'outline'}
+          size="sm"
+          onClick={() => setHideTracked((v) => !v)}
+        >
+          <EyeOff className="size-3.5" />
+          隐藏已追
+        </Button>
+
         <span className="hidden text-sm text-muted-foreground sm:inline">
           {result
-            ? query.trim()
+            ? hasActiveFilter
               ? `匹配 ${filteredItems.length} / ${result.items.length} 部`
               : `共 ${result.items.length} 部${SOURCE_LABEL[result.source]}${result.refreshing ? ' · 后台更新中…' : ''}`
             : ''}
@@ -197,8 +266,8 @@ export default function SeasonPage() {
             <EmptyMedia variant="icon">
               <Search />
             </EmptyMedia>
-            <EmptyTitle>没有匹配「{query.trim()}」的番剧</EmptyTitle>
-            <EmptyDescription>换个关键词试试。</EmptyDescription>
+            <EmptyTitle>没有符合筛选条件的番剧</EmptyTitle>
+            <EmptyDescription>试试清空关键词或放宽星期/已追筛选。</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
@@ -207,7 +276,14 @@ export default function SeasonPage() {
             const tracked = trackedMap.get(s.id)
             const name = s.name_cn || s.name
             return (
-              <Card key={s.id} className="group relative overflow-hidden p-0">
+              <Card
+                key={s.id}
+                className="group relative overflow-hidden p-0"
+                onMouseEnter={() => schedulePrefetchSubject(s.id, s.images?.large)}
+                onMouseLeave={() => cancelPrefetchSubject(s.id)}
+                onFocus={() => schedulePrefetchSubject(s.id, s.images?.large)}
+                onBlur={() => cancelPrefetchSubject(s.id)}
+              >
                 <button
                   aria-label={`查看《${name}》详情`}
                   className="relative block w-full"

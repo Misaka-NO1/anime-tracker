@@ -30,6 +30,9 @@ function baseOrder(): string[] {
 
 const CACHE_PREFIX = 'anime-tracker-season-cache-v2-'
 const CACHE_TTL = 24 * 60 * 60 * 1000 // 24 小时
+const SUBJECT_CACHE_KEY = 'anime-tracker-subject-cache-v1'
+const SUBJECT_CACHE_TTL = 24 * 60 * 60 * 1000 // 24 小时
+const SUBJECT_CACHE_MAX = 100
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -68,7 +71,7 @@ async function bgmFetch(path: string, init?: RequestInit, retries = 3): Promise<
   throw lastErr instanceof Error ? lastErr : new Error('Bangumi API 请求失败')
 }
 
-// ===== 缓存 =====
+// ===== 季度缓存 =====
 
 interface SeasonCache {
   at: number
@@ -102,6 +105,30 @@ function trimForCache(items: BgmSubject[]): BgmSubject[] {
   }))
 }
 
+/** 清理所有 Bangumi 季度缓存（无保留参数时一并清理详情缓存），为高优先级本地数据腾出配额 */
+export function clearSeasonCaches(keepSeasonId?: string): boolean {
+  let removed = false
+  try {
+    const keepKey = keepSeasonId ? CACHE_PREFIX + keepSeasonId : null
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(CACHE_PREFIX) && key !== keepKey) {
+        localStorage.removeItem(key)
+        removed = true
+      }
+    }
+    if (!keepSeasonId) {
+      if (localStorage.getItem(SUBJECT_CACHE_KEY) !== null) {
+        localStorage.removeItem(SUBJECT_CACHE_KEY)
+        removed = true
+      }
+      subjectMemCache?.clear()
+    }
+  } catch {
+    // 忽略清理异常
+  }
+  return removed
+}
+
 function writeCache(seasonId: string, items: BgmSubject[]): void {
   const payload = JSON.stringify({ at: Date.now(), items: trimForCache(items) })
   try {
@@ -109,11 +136,7 @@ function writeCache(seasonId: string, items: BgmSubject[]): void {
   } catch {
     // 大概率是配额不足：清掉其他季度的旧缓存后重试一次
     try {
-      for (const key of Object.keys(localStorage)) {
-        if (key.startsWith(CACHE_PREFIX) && key !== CACHE_PREFIX + seasonId) {
-          localStorage.removeItem(key)
-        }
-      }
+      clearSeasonCaches(seasonId)
       localStorage.setItem(CACHE_PREFIX + seasonId, payload)
     } catch (e) {
       console.warn('[bangumi] 季度缓存写入失败（localStorage 配额不足）', e)
@@ -271,10 +294,179 @@ export async function fetchSeasonAnime(
   return crawlSeason(season)
 }
 
-/** 条目详情（简介/图片/集数/评分/标签） */
-export async function fetchSubject(subjectId: number): Promise<BgmSubject> {
-  const res = await bgmFetch(`/v0/subjects/${subjectId}`)
-  return (await res.json()) as BgmSubject
+// ===== 条目详情缓存（内存 Map + localStorage LRU，24h 新鲜）与悬停预取 =====
+
+interface SubjectCacheEntry {
+  at: number
+  subject: BgmSubject
+}
+
+let subjectMemCache: Map<number, SubjectCacheEntry> | null = null
+const inflightSubjects = new Map<number, Promise<BgmSubject>>()
+const preloadedImages = new Set<string>()
+const prefetchTimers = new Map<number, ReturnType<typeof setTimeout>>()
+
+/** 只保留详情弹层展示需要的字段（去掉体积庞大的 infobox），约 1KB/条 */
+function trimSubjectForCache(s: BgmSubject): BgmSubject {
+  return {
+    id: s.id,
+    name: s.name,
+    name_cn: s.name_cn,
+    summary: s.summary,
+    date: s.date,
+    eps: s.eps,
+    total_episodes: s.total_episodes,
+    images: s.images,
+    rating: s.rating,
+    rank: s.rank,
+    tags: s.tags?.slice(0, 12),
+  }
+}
+
+function ensureSubjectCache(): Map<number, SubjectCacheEntry> {
+  if (subjectMemCache) return subjectMemCache
+  subjectMemCache = new Map()
+  try {
+    const raw = localStorage.getItem(SUBJECT_CACHE_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw) as SubjectCacheEntry[]
+      if (Array.isArray(parsed)) {
+        for (const entry of parsed) {
+          if (entry?.subject?.id && typeof entry.at === 'number') {
+            subjectMemCache.set(entry.subject.id, entry)
+          }
+        }
+      }
+    }
+  } catch {
+    // 缓存损坏时静默重建
+  }
+  return subjectMemCache
+}
+
+function persistSubjectCache(cache: Map<number, SubjectCacheEntry>): void {
+  while (cache.size > SUBJECT_CACHE_MAX) {
+    const oldestKey = cache.keys().next().value
+    if (oldestKey === undefined) break
+    cache.delete(oldestKey)
+  }
+  const payload = JSON.stringify(Array.from(cache.values()))
+  try {
+    localStorage.setItem(SUBJECT_CACHE_KEY, payload)
+  } catch {
+    // 配额不足时裁剪一半旧条目再试一次，绝不影响主追番数据
+    try {
+      const half = Math.floor(cache.size / 2)
+      let i = 0
+      for (const k of cache.keys()) {
+        if (i++ >= half) break
+        cache.delete(k)
+      }
+      localStorage.setItem(SUBJECT_CACHE_KEY, JSON.stringify(Array.from(cache.values())))
+    } catch {
+      // 忽略持久化失败，内存缓存仍然有效
+    }
+  }
+}
+
+function writeSubjectCache(subject: BgmSubject): void {
+  const cache = ensureSubjectCache()
+  const entry: SubjectCacheEntry = { at: Date.now(), subject: trimSubjectForCache(subject) }
+  cache.delete(subject.id)
+  cache.set(subject.id, entry)
+  persistSubjectCache(cache)
+}
+
+/** 同步读取已缓存的条目详情（点开详情弹层时可 0ms 立即渲染） */
+export function getCachedSubject(subjectId: number): { subject: BgmSubject; fresh: boolean } | null {
+  if (!subjectId || subjectId < 0) return null
+  const cache = ensureSubjectCache()
+  const entry = cache.get(subjectId)
+  if (!entry) return null
+  // 命中后刷新 LRU 顺序
+  cache.delete(subjectId)
+  cache.set(subjectId, entry)
+  return {
+    subject: entry.subject,
+    fresh: Date.now() - entry.at < SUBJECT_CACHE_TTL,
+  }
+}
+
+/** 静默预加载一张封面图进浏览器缓存（去重，避免重复发起） */
+export function preloadImage(url?: string): void {
+  if (!url || typeof Image === 'undefined' || preloadedImages.has(url)) return
+  preloadedImages.add(url)
+  const img = new Image()
+  img.referrerPolicy = 'no-referrer'
+  img.src = url
+}
+
+/** 条目详情（简介/图片/集数/评分/标签），带 24h 缓存与并发去重 */
+export async function fetchSubject(
+  subjectId: number,
+  options?: { force?: boolean },
+): Promise<BgmSubject> {
+  if (!options?.force) {
+    const cached = getCachedSubject(subjectId)
+    if (cached?.fresh) {
+      preloadImage(cached.subject.images?.large)
+      return cached.subject
+    }
+  }
+
+  const pending = inflightSubjects.get(subjectId)
+  if (pending) return pending
+
+  const p = bgmFetch(`/v0/subjects/${subjectId}`)
+    .then((res) => res.json() as Promise<BgmSubject>)
+    .then((subject) => {
+      writeSubjectCache(subject)
+      preloadImage(subject.images?.large)
+      return subject
+    })
+    .finally(() => {
+      inflightSubjects.delete(subjectId)
+    })
+
+  inflightSubjects.set(subjectId, p)
+  return p
+}
+
+/** 静默预取条目详情与高清封面（已新鲜缓存或正在请求时自动跳过） */
+export function prefetchSubject(subjectId: number, largeImageUrl?: string): void {
+  preloadImage(largeImageUrl)
+  if (!subjectId || subjectId < 0) return
+  const cached = getCachedSubject(subjectId)
+  if (cached?.fresh) {
+    preloadImage(cached.subject.images?.large)
+    return
+  }
+  if (inflightSubjects.has(subjectId)) return
+  void fetchSubject(subjectId, { force: Boolean(cached && !cached.fresh) }).catch(() => {})
+}
+
+/** 悬停/聚焦防抖预取：鼠标在卡片上停留超过 delayMs 才发请求，快速划过列表不浪费请求 */
+export function schedulePrefetchSubject(
+  subjectId: number,
+  largeImageUrl?: string,
+  delayMs = 120,
+): void {
+  if (!subjectId || subjectId < 0) return
+  if (prefetchTimers.has(subjectId)) return
+  const timer = setTimeout(() => {
+    prefetchTimers.delete(subjectId)
+    prefetchSubject(subjectId, largeImageUrl)
+  }, delayMs)
+  prefetchTimers.set(subjectId, timer)
+}
+
+/** 鼠标移出卡片时取消尚未触发的悬停预取 */
+export function cancelPrefetchSubject(subjectId: number): void {
+  const timer = prefetchTimers.get(subjectId)
+  if (timer) {
+    clearTimeout(timer)
+    prefetchTimers.delete(subjectId)
+  }
 }
 
 /** 关键词搜索条目（用于补旧番从 Bangumi 搜索添加；该接口每页固定约 20 条） */

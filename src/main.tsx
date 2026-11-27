@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { HashRouter } from 'react-router-dom'
+import { applyTheme } from '@/lib/background'
 import './index.css'
 import App from './App.tsx'
 
@@ -10,12 +11,10 @@ if (window.desktop) {
   if (window.desktop.glass) document.documentElement.classList.add('glass')
 }
 
-// 暗色模式跟随系统：为 html 维护 dark 类（tailwind darkMode: ["class"] 与玻璃暗色分支都依赖它）
+// 主题模式（跟随系统 / 浅色 / 深色）：为 html 维护 dark 类
+applyTheme()
 const darkMq = window.matchMedia('(prefers-color-scheme: dark)')
-const applyDark = (e: MediaQueryList | MediaQueryListEvent) =>
-  document.documentElement.classList.toggle('dark', e.matches)
-applyDark(darkMq)
-darkMq.addEventListener('change', applyDark)
+darkMq.addEventListener('change', () => applyTheme())
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

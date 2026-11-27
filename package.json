@@ -30,9 +30,22 @@
       "repo": "anime-tracker"
     },
     "mac": {
+      "artifactName": "anime-tracker-${version}-mac-${arch}.${ext}",
       "target": [
-        "zip",
-        "dmg"
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
       ],
       "icon": "icon.icns"
     },

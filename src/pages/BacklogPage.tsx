@@ -1,7 +1,7 @@
 // ===== 补旧番页：手动增删改 + 从 Bangumi 搜索添加，不进放送表 =====
 
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, Minus, Plus, Search, Trash2 } from 'lucide-react'
+import { CheckCheck, Loader2, Minus, Plus, Search, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -54,7 +54,7 @@ function NoteInput({ value, onCommit }: { value: string; onCommit: (v: string) =
 }
 
 export default function BacklogPage() {
-  const { data, addBacklog, updateBacklog, removeBacklog, config } = useStore()
+  const { data, addBacklog, updateBacklog, removeBacklog, archiveBacklogToWatched } = useStore()
   const confirm = useConfirm()
 
   // 手动添加表单
@@ -66,8 +66,6 @@ export default function BacklogPage() {
   const [keyword, setKeyword] = useState('')
   const [searching, setSearching] = useState(false)
   const [results, setResults] = useState<BgmSubject[] | null>(null)
-
-  if (!config) return null
 
   const handleAdd = () => {
     const total = parseInt(eps, 10)
@@ -303,6 +301,30 @@ export default function BacklogPage() {
                       <p className="text-right text-xs text-muted-foreground">总集数未知</p>
                     )}
                   </div>
+
+                  {b.subjectId && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      title="归档到我的追番「看完」"
+                      onClick={async () => {
+                        if (
+                          await confirm({
+                            title: `将《${b.title}》归档为「看完」？`,
+                            description: '会移入「我的追番 → 看完」列表并保留备注，方便后续打分和写日记。',
+                            confirmText: '归档为看完',
+                          })
+                        ) {
+                          if (archiveBacklogToWatched(b.id)) {
+                            toast.success(`已将《${b.title}》归档到「看完」🎉`)
+                          }
+                        }
+                      }}
+                    >
+                      <CheckCheck className="size-3.5" />
+                      转入看完
+                    </Button>
+                  )}
 
                   <Button
                     size="sm"

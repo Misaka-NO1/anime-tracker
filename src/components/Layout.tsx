@@ -1,10 +1,9 @@
-// ===== 全局布局：顶栏导航 + 未配置重定向 =====
+// ===== 全局布局：顶栏导航与同步状态 =====
 // 桌面端（Electron）：顶栏兼作无边框窗口的标题栏（可拖拽），右侧挂自绘窗口控制按钮
 
 import { useEffect } from 'react'
-import { NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
-import { Settings, CloudUpload, Loader2 } from 'lucide-react'
-import { toast } from 'sonner'
+import { Link, NavLink, Outlet } from 'react-router-dom'
+import { Settings, CloudUpload } from 'lucide-react'
 import { TitleBarControls } from '@/components/TitleBar'
 import logo from '@/assets/logo.png'
 import { useBackground } from '@/hooks/useBackground'
@@ -21,8 +20,7 @@ const NAV_ITEMS = [
 ]
 
 export function Layout() {
-  const { config, saving, saveError, loadData, loading } = useStore()
-  const location = useLocation()
+  const { config, syncing, saveError, syncError, conflict, pending, sync } = useStore()
 
   // 桌面端环境：glass = 系统支持材质透出（Win11 Mica / macOS vibrancy）
   const desktop = window.desktop
@@ -41,20 +39,13 @@ export function Layout() {
     el.style.setProperty('--dialog-alpha', String(dialogAlpha))
   }, [bg, cardAlpha, dialogAlpha, material])
 
-  // 首次进入（已配置）时拉取远端数据
   useEffect(() => {
-    if (config) void loadData()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config?.githubToken, config?.owner, config?.repo])
-
-  // 保存失败：用 toast 展示完整错误（顶栏小红字会截断，且容易 unnoticed）
-  useEffect(() => {
-    if (saveError) toast.error(`保存失败：${saveError}`)
-  }, [saveError])
-
-  if (!config && location.pathname !== '/setup') {
-    return <Navigate to="/setup" replace />
-  }
+    if (!config) return
+    const syncNow = () => { void sync() }
+    syncNow()
+    window.addEventListener('online', syncNow)
+    return () => window.removeEventListener('online', syncNow)
+  }, [config, sync])
 
   return (
     <div
@@ -128,20 +119,20 @@ export function Layout() {
               desktop && 'app-region-no-drag',
             )}
           >
-            {loading && (
+            {syncing && (
               <span className="flex items-center gap-1">
-                <Loader2 className="size-3.5 animate-spin" /> 加载中
-              </span>
-            )}
-            {saving && (
-              <span className="flex items-center gap-1">
-                <CloudUpload className="size-3.5 animate-pulse" /> 保存中
+                <CloudUpload className="size-3.5 animate-pulse" /> 同步中
               </span>
             )}
             {saveError && (
-              <span className="text-destructive" role="alert">
-                保存失败
+              <span className="text-destructive" role="alert" title={saveError}>
+                本地保存失败
               </span>
+            )}
+            {config && !syncing && (conflict || syncError || pending) && (
+              <Link to="/setup" className="whitespace-nowrap underline" title={syncError ?? undefined}>
+                {conflict ? '处理同步冲突' : syncError ? 'GitHub 同步失败' : '等待同步'}
+              </Link>
             )}
             <NavLink
               to="/setup"

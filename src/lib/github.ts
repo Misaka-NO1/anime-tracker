@@ -16,7 +16,13 @@ export class GithubError extends Error {
 
 /** UTF-8 安全的 base64 编码（含中文） */
 export function encodeBase64(str: string): string {
-  return btoa(String.fromCharCode(...new TextEncoder().encode(str)))
+  const bytes = new TextEncoder().encode(str)
+  const chunkSize = 24 * 1024 // 3 的倍数，只有最后一段可能需要 Base64 填充
+  let encoded = ''
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    encoded += btoa(String.fromCharCode(...bytes.subarray(offset, offset + chunkSize)))
+  }
+  return encoded
 }
 
 /** UTF-8 安全的 base64 解码 */

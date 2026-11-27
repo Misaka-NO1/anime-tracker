@@ -12,9 +12,9 @@ const bgmProxyAgent = new HttpsProxyAgent(
 )
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   base: './',
-  plugins: [inspectAttr(), react()],
+  plugins: [command === 'serve' ? inspectAttr() : null, react()].filter(Boolean),
   server: {
     port: 3000,
     proxy: {
@@ -31,4 +31,4 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
-});
+}));

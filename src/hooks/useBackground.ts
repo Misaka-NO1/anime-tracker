@@ -1,4 +1,4 @@
-// ===== 订阅外观偏好（背景图 / 遮罩浓度 / 卡片与弹窗透明度）的 Hook =====
+// ===== 订阅外观偏好（背景图 / 遮罩浓度 / 卡片与弹窗透明度 / 主题模式）的 Hook =====
 
 import { useEffect, useState } from 'react'
 import {
@@ -7,6 +7,7 @@ import {
   getCardAlpha,
   getDialogAlpha,
   getMaterialMode,
+  getThemeMode,
   onBackgroundChange,
 } from '@/lib/background'
 
@@ -17,6 +18,7 @@ function read() {
     cardAlpha: getCardAlpha(),
     dialogAlpha: getDialogAlpha(),
     material: getMaterialMode(),
+    theme: getThemeMode(),
   }
 }
 

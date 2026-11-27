@@ -6,17 +6,51 @@ const BG_OPACITY_KEY = 'anime-tracker-bg-opacity'
 const CARD_ALPHA_KEY = 'anime-tracker-card-alpha'
 const DIALOG_ALPHA_KEY = 'anime-tracker-dialog-alpha'
 const APPEARANCE_KEY = 'anime-tracker-appearance'
+const THEME_KEY = 'anime-tracker-theme'
 const BG_EVENT = 'anime-tracker-bg-changed'
 /** 默认遮罩浓度（白色不透明度）：越低背景图越清晰 */
 const DEFAULT_OVERLAY = 0.55
-/** 遮罩浓度下限：再透的花纹图片也会吃掉灰色小字的对比度，兜底 45% 白 */
+/** 遮罩浓度下限：再透的花纹图片也会吃掉灰色小字的对比度，浅色兜底 45%、暗色兜底 65% */
 export const MIN_OVERLAY = 0.45
-/** 卡片/弹窗默认不透明度：越低越透 */
-const DEFAULT_CARD_ALPHA = 0.5
+export const MIN_DARK_OVERLAY = 0.65
+/** 卡片/弹窗不透明度下限与默认值（与 index.css 兜底值保持一致，所拖即所得） */
+export const MIN_CARD_ALPHA = 0.72
+export const MIN_DIALOG_ALPHA = 0.55
+const DEFAULT_CARD_ALPHA = 0.78
 const DEFAULT_DIALOG_ALPHA = 0.62
 
 /** 外观材质：glass = 玻璃模式（透出背景图），pure = 纯净模式（素净实底） */
 export type MaterialMode = 'glass' | 'pure'
+/** 主题配色：跟随系统 / 浅色 / 深色 */
+export type ThemeMode = 'system' | 'light' | 'dark'
+
+export function getThemeMode(): ThemeMode {
+  try {
+    const v = localStorage.getItem(THEME_KEY)
+    return v === 'light' || v === 'dark' ? v : 'system'
+  } catch {
+    return 'system'
+  }
+}
+
+export function resolveColorScheme(mode: ThemeMode = getThemeMode()): 'light' | 'dark' {
+  if (mode === 'light' || mode === 'dark') return mode
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
+
+export function applyTheme(mode: ThemeMode = getThemeMode()): void {
+  document.documentElement.classList.toggle('dark', resolveColorScheme(mode) === 'dark')
+}
+
+export function setThemeMode(mode: ThemeMode): void {
+  try {
+    localStorage.setItem(THEME_KEY, mode)
+  } catch {
+    // 忽略存储不可用时的异常
+  }
+  applyTheme(mode)
+  notify()
+}
 
 export function getMaterialMode(): MaterialMode {
   try {
@@ -54,7 +88,11 @@ function readAlpha(key: string, fallback: number): number {
 }
 
 function writeAlpha(key: string, v: number): void {
-  localStorage.setItem(key, String(v))
+  try {
+    localStorage.setItem(key, String(v))
+  } catch {
+    // localStorage 不可用或配额满时静默忽略，避免拖动滑杆抛错
+  }
   notify()
 }
 
@@ -67,7 +105,7 @@ export function setBackgroundOverlay(v: number): void {
 }
 
 export function getCardAlpha(): number {
-  return readAlpha(CARD_ALPHA_KEY, DEFAULT_CARD_ALPHA)
+  return Math.max(readAlpha(CARD_ALPHA_KEY, DEFAULT_CARD_ALPHA), MIN_CARD_ALPHA)
 }
 
 export function setCardAlpha(v: number): void {
@@ -75,7 +113,7 @@ export function setCardAlpha(v: number): void {
 }
 
 export function getDialogAlpha(): number {
-  return readAlpha(DIALOG_ALPHA_KEY, DEFAULT_DIALOG_ALPHA)
+  return Math.max(readAlpha(DIALOG_ALPHA_KEY, DEFAULT_DIALOG_ALPHA), MIN_DIALOG_ALPHA)
 }
 
 export function setDialogAlpha(v: number): void {
@@ -92,7 +130,11 @@ export function onBackgroundChange(cb: () => void): () => void {
 }
 
 export function clearBackground(): void {
-  localStorage.removeItem(BG_KEY)
+  try {
+    localStorage.removeItem(BG_KEY)
+  } catch {
+    // 忽略存储不可用时的异常
+  }
   notify()
 }
 

@@ -17,6 +17,10 @@ export interface CachedMeta {
   airWeekday: number | null
   /** 0 表示连载中/未知 */
   totalEpisodes: number
+  /** 首播日期 YYYY-MM-DD（可选，用于更精确判断是否已放送完） */
+  airDate?: string
+  /** 手动覆盖放送完结状态：true=已放送完，false=连载中，undefined=按首播/季度自动判断 */
+  airFinished?: boolean
 }
 
 export interface NoteEntry {

@@ -36,9 +36,16 @@ function createWindow() {
 
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
 
-  // 外部链接一律交给系统浏览器
+  // 外部链接一律交给系统浏览器（仅放行 http/https 协议）
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url)
+    try {
+      const parsed = new URL(url)
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        shell.openExternal(url)
+      }
+    } catch {
+      // 忽略非法 URL
+    }
     return { action: 'deny' }
   })
 
