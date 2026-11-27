@@ -25,7 +25,7 @@ Open-source personal anime tracker · Windows / macOS desktop · Web · Private 
 
 Fansee (番见, formerly 追番日程表; repository name: `anime-tracker`) brings seasonal discovery, viewing progress, weekly schedules, and personal reactions into one application. Pick a few shows, tap `+1` after each episode, and leave a note while the moment is still fresh.
 
-Anime metadata comes from [Bangumi](https://bgm.tv). Your personal records are saved through the GitHub API to **your own private repository**. The Web app is a static frontend, packaged with Electron for desktop, so you do not need to operate a backend or database. Network access to GitHub, Bangumi, and related services is still required.
+Anime metadata comes from [Bangumi](https://bgm.tv). Your personal records are **stored locally by default**—no account required and usable offline. If you want multi-device sync, you can optionally connect **your own private GitHub repository** via the GitHub API. The Web app is a static frontend packaged with Electron for desktop, with no backend or database to host.
 
 > Fansee manages viewing records; it does not stream or download anime or aggregate video sources. The application interface is currently primarily Simplified Chinese. This repository provides Chinese and English documentation.
 
@@ -62,14 +62,15 @@ These are actual Web UI captures rendered from the current code, using fictional
 
 | Feature | What it does |
 | --- | --- |
-| Seasonal discovery | Switch quarters; browse posters, titles, premiere dates and Bangumi ratings; filter the current list by Chinese or Japanese title |
-| Watchlist | Manage Want to watch / Watching / Completed / Dropped; search tracked shows; increment progress or undo with `−1` |
-| Show details | Read summaries, tags and airing information; give a personal 1–10 rating; save multiple reactions |
-| Weekly schedule | Organize tracked Watching / Want to watch shows by weekday and highlight today |
-| Backlog | Search Bangumi for older shows or manually enter a title, episode count and note; track progress separately |
-| Watch diary | Combine reactions into a reverse chronological timeline with the episode number at the time of writing |
-| Appearance | Glass / solid modes, a local background image, overlay and card / dialog opacity; system light and dark themes |
-| Personal storage | Save to `data.json` in a private GitHub repository; load remote records on startup; detect save conflicts |
+| Seasonal discovery | Switch quarters; browse posters, titles, premiere dates and Bangumi ratings; hover prefetch for instant details; filter by Chinese or Japanese title |
+| Watchlist | Manage Want to watch / Watching / Completed / Dropped; **filter by season** and **sort by rating, recent activity, added date, or weekday**; `+1` / `−1` progress |
+| Bangumi import | One-click import of public anime collections via Bangumi username, UID, or profile URL, with skip/overwrite modes and automatic pre-import snapshot for one-click undo |
+| Show details | Read summaries, tags and airing info; set a personal 1–10 rating; save episode-stamped reactions; manually override finished airing status |
+| Weekly schedule | Organize Watching / Want to watch shows by weekday with today highlighted, and automatically separate **Finished airing** shows into a dedicated section |
+| Backlog | Search Bangumi for older shows or add them manually; track progress separately and archive completed shows to your Watchlist in one click |
+| Watch diary | Chronological reaction timeline with **Markdown export** filtered by **season, month, and show** (grouped by show from Episode 1, or reverse chronological) |
+| Appearance | Glass / solid modes, manual or system light/dark themes, local custom wallpaper, overlay and card / dialog opacity |
+| Local-first & sync | Local persistence by default with one-click JSON backup/restore; optional private GitHub `data.json` sync with SHA conflict resolution |
 | Desktop updates | Background downloads on Windows; release checks and a download-page link on macOS |
 
 ## Installation
@@ -81,8 +82,8 @@ Open [Latest release](https://github.com/Misaka-NO1/anime-tracker/releases/lates
 | System | File | Installation |
 | --- | --- | --- |
 | Windows | `anime-tracker-<version>-win.exe` | Run the installer, then launch 番见 |
-| macOS | `anime-tracker-<version>-mac.dmg` | Open the image and drag the app to Applications |
-| macOS | `anime-tracker-<version>-mac.zip` | Extract and move the app to Applications |
+| macOS (Apple Silicon) | `anime-tracker-<version>-mac-arm64.dmg` / `.zip` | For M1–M4 Macs; open the image and drag 番见 to Applications |
+| macOS (Intel) | `anime-tracker-<version>-mac-x64.dmg` / `.zip` | For Intel Macs; open the image and drag 番见 to Applications |
 
 Available files depend on the release. **Source code** archives are not desktop installers. There is currently no Linux desktop packaging script; Linux users can run the Web version below.
 
@@ -167,10 +168,10 @@ Open **设置** (Settings) to choose **玻璃模式** (Glass) or **纯净模式*
 ### Saving, backups, and privacy
 
 - Personal records live in `data.json` at the root of your private repository: progress, statuses, ratings, reactions, and metadata snapshots. Successful saves create Git commits for history.
-- Download `data.json` from GitHub for a backup. There is currently no in-app import / export button. Before restoring an older version, back up the current file, restore the desired content through GitHub, then reopen the app.
-- The token and repository settings are stored in browser / Electron `localStorage`, rather than an encrypted system keychain. The token is sent to GitHub for authentication; it is not written into the tracking `data.json`. Clearing local configuration neither deletes remote records nor revokes the token.
+- **In-app JSON backup & undo**: Export or import a `data.json`-compatible JSON backup anytime under Settings → Local Data Backup & Restore. Before running a Bangumi import, Fansee also saves an automatic local snapshot so you can undo the import in one click.
+- The token and repository settings are stored in browser / Electron `localStorage`, rather than an encrypted system keychain. The token is sent to GitHub for authentication; it is not written into the tracking `data.json`. Disabling sync neither deletes local or remote records nor revokes the token.
 - Keep tokens out of screenshots, issues, source files, and public repositories. Revoke a token on GitHub when it is no longer needed.
-- **Do not rely on offline persistence.** Failed saves retain edits only in the current page's memory and retry on a subsequent operation. Refreshing or closing may lose unsynchronized edits. Restore connectivity and verify a successful save before leaving.
+- **Local-first & offline friendly**: Changes are persisted to local storage immediately so you can view and edit your watchlist offline. If GitHub sync is enabled, pending edits retry automatically once you are back online, with conflict prompts if both sides changed.
 
 ## Troubleshooting
 
